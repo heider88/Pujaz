@@ -9,12 +9,15 @@ import socket
 import ssl
 import unittest
 
-CA = Path(__file__).resolve().parents[1] / 'certs/ca.crt'
+CA = Path(__file__).resolve().parent.parent / 'certs/ca.crt'
+HOST = os.getenv('TLS_TEST_HOST', 'localhost')
 PORTS = tuple(int(port) for port in os.getenv('TLS_TEST_PORTS', '18080,18081').split(','))
 
 
 class SecureChannel(unittest.TestCase):
     def context(self):
+        if os.getenv('TLS_TEST_CA'):
+            return ssl.create_default_context(cadata=os.environ['TLS_TEST_CA'])
         return ssl.create_default_context(cafile=str(CA))
 
     def test_https_both_entries_and_forwarded_headers(self):
@@ -37,7 +40,7 @@ class SecureChannel(unittest.TestCase):
                 with self.subTest(port=port, version=version):
                     ctx = self.context()
                     ctx.minimum_version = ctx.maximum_version = version
-                    with socket.create_connection(('localhost', port), timeout=5) as sock:
+                    with socket.create_connection((HOST, port), timeout=5) as sock:
                         with ctx.wrap_socket(sock, server_hostname='localhost') as secured:
                             self.assertEqual(secured.version(), 'TLSv1.2' if version == ssl.TLSVersion.TLSv1_2 else 'TLSv1.3')
 
@@ -46,7 +49,7 @@ class SecureChannel(unittest.TestCase):
             for ctx, host in ((ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT), 'localhost'),
                               (self.context(), 'invalid.example')):
                 with self.subTest(port=port, hostname=host):
-                    with socket.create_connection(('localhost', port), timeout=5) as sock:
+                    with socket.create_connection((HOST, port), timeout=5) as sock:
                         with self.assertRaises(ssl.SSLCertVerificationError):
                             ctx.wrap_socket(sock, server_hostname=host)
 
@@ -58,13 +61,13 @@ class SecureChannel(unittest.TestCase):
                     ctx.minimum_version = ctx.maximum_version = version
                     # Solo el cliente adversarial de prueba permite TLS antiguo.
                     ctx.set_ciphers('ALL:@SECLEVEL=0')
-                    with socket.create_connection(('localhost', port), timeout=5) as sock:
+                    with socket.create_connection((HOST, port), timeout=5) as sock:
                         with self.assertRaisesRegex(ssl.SSLError, 'PROTOCOL_VERSION'):
                             ctx.wrap_socket(sock, server_hostname='localhost')
 
     def test_plain_http_cannot_reach_application(self):
         for port in PORTS:
-            conn = http.client.HTTPConnection('localhost', port, timeout=5)
+            conn = http.client.HTTPConnection(HOST, port, timeout=5)
             conn.request('GET', '/graphql')
             response = conn.getresponse()
             self.assertEqual(response.status, 400)
@@ -75,7 +78,7 @@ class SecureChannel(unittest.TestCase):
         for port in PORTS:
             with self.subTest(port=port):
                 key = base64.b64encode(os.urandom(16)).decode()
-                with socket.create_connection(('localhost', port), timeout=5) as raw:
+                with socket.create_connection((HOST, port), timeout=5) as raw:
                     with self.context().wrap_socket(raw, server_hostname='localhost') as sock:
                         sock.sendall((f'GET /graphql HTTP/1.1\r\nHost: localhost:{port}\r\n'
                             'Upgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\n'
