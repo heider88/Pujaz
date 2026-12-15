@@ -10,7 +10,7 @@ El documento de la entrega final es [p4_1c.pdf](p4_1c.pdf) y el de la primera, [
 
 ## Arquitectura
 
-![Vista de componentes y conectores de Pujaz](docs/vistas/cc/vista-cc-p4.png)
+![Vista de componentes y conectores de Pujaz](docs/vistas/cc/vista-cc.png)
 
 Microservicios con una base de datos por servicio, un API Gateway GraphQL como única puerta de entrada, eventos por un broker (publicar-suscribir) y un perímetro de seguridad delante de todo. En producción corre en un clúster Kubernetes en AWS (Amazon EKS) con dos nodos de aplicación (activo-activo) y dos de datos (activo-pasivo).
 
