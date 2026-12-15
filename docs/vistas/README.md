@@ -4,7 +4,7 @@
 
 | Vista | Archivos | Autora | Qué muestra |
 | --- | --- | --- | --- |
-| Componentes y conectores | [cc/vista-cc-broker.md](cc/vista-cc-broker.md) | dasayo | Los 20 componentes y sus conectores, con el broker de eventos. |
+| Componentes y conectores | [cc/vista-cc.drawio](cc/vista-cc.drawio) · [cc/vista-cc.png](cc/vista-cc.png) | dasayo, corregida por Catalina | Los 23 componentes (los 20 del P3 + balanceador, registro y latido) con réplicas. Sin flechas de «lectura» a la copia de cada base (siempre se usa la activa; la copia es *hot spare*) y con la pasarela de pagos «externo» por HTTPS desde `Pz_billetera_cl`. El PNG es una vista previa: falta exportarlo desde draw.io. La versión del P3 con el broker sigue en [cc/vista-cc-broker.md](cc/vista-cc-broker.md). |
 | Despliegue (EKS) | [despliegue/](despliegue/) | Catalina | Pujaz en AWS: región us-east-1, VPC con una subred y una zona, NLB con IP elástica y el nombre `pujaz.duckdns.org` (puertos 443/8080 para la web y 8443/8081 para la app), clúster Amazon EKS con 4 nodos (par de aplicación activo-activo y par de datos activo-pasivo), discos EBS gp3 y Amazon ECR. |
 | Descomposición funcional | [descomposicion/vista-descomposicion-funcional.md](descomposicion/vista-descomposicion-funcional.md) | Catalina | Módulos, submódulos y funciones. Billetera suma el submódulo de recargas con pasarela de pagos. |
 | Capas | [capas/vista-capas-propuesta-2.md](capas/vista-capas-propuesta-2.md) | Catalina | Capas con balanceador, registro y latido. `Pz_billetera_cl` suma el flujo de recarga con la pasarela (puerto y adaptadores Rapyd / Wompi). |
