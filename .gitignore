@@ -20,3 +20,16 @@ playwright-report/
 ESTUDIO_DOCKER.md
 target/
 **/target/
+
+# Material TLS local: nunca versionar claves ni CA de desarrollo.
+Pz_waf_fw/certs/
+
+# Configuración personal del editor y copias de respaldo
+.vscode/
+*.bak
+
+# Resultados sueltos, exportaciones de vistas y material del curso
+/resultados_waf*.zip
+docs/labs/lab6/resultados.zip
+docs/labs/lab6/\[SwArch_*
+docs/vistas/**/*.zip

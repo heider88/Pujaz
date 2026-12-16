@@ -3,6 +3,9 @@ import type {
   MovementType,
   Reservation,
   ReservationResult,
+  Topup,
+  TopupCheckout,
+  TopupResult,
   Wallet,
   WalletClient,
   WalletMovement,
@@ -50,11 +53,18 @@ function seedReservations(now: number): Reservation[] {
   ];
 }
 
+// Recargas sin pasarela: la página de pago falsa devuelve ?ref=<referencia> y el transactionId
+// `mock-aprobada` o `mock-declinada` decide el resultado. Mismas reglas que el MS (rest.md §2).
+export const MOCK_TOPUP_APPROVED = 'mock-aprobada';
+export const MOCK_TOPUP_DECLINED = 'mock-declinada';
+
 export class MockWalletClient implements WalletClient {
   private readonly wallets: Wallet[] = seedWallets(Date.now());
   private readonly reservations: Reservation[] = seedReservations(Date.now());
   private nextMovementId = 1000;
   private nextReservationId = 2000;
+  private readonly topups: Topup[] = [];
+  private nextTopupId = 1;
 
   async getWallet(userId: string): Promise<Wallet> {
     return structuredClone(this.findOrCreate(userId));
@@ -110,6 +120,52 @@ export class MockWalletClient implements WalletClient {
       reservation.status = 'RELEASED';
     }
     return structuredClone(reservation);
+  }
+
+  async startTopup(userId: string, amount: number): Promise<TopupCheckout> {
+    if (!(amount >= 1500 && amount <= 20_000_000) || !Number.isInteger(amount)) {
+      throw new AppError('BAD_USER_INPUT', 'El monto debe ser un valor en pesos entre 1500 y 20000000.');
+    }
+    this.findOrCreate(userId);
+    const topup: Topup = {
+      reference: `pz-${userId}-mock${this.nextTopupId++}`,
+      userId,
+      amount,
+      currency: 'COP',
+      status: 'PENDING',
+      transactionId: null,
+      reason: null,
+      createdAt: new Date().toISOString(),
+      resolvedAt: null,
+    };
+    this.topups.push(topup);
+    return {
+      reference: topup.reference,
+      checkoutUrl: `https://sandboxcheckout.rapyd.net/?token=checkout_mock${this.nextTopupId - 1}`,
+    };
+  }
+
+  async confirmTopup(userId: string, reference: string, transactionId?: string | null): Promise<TopupResult> {
+    const topup = this.topups.find((candidate) => candidate.reference === reference && candidate.userId === userId);
+    if (!topup) {
+      throw new AppError('NOT_FOUND', 'Recarga no encontrada.');
+    }
+    const approved = transactionId === MOCK_TOPUP_APPROVED;
+    const declined = transactionId === MOCK_TOPUP_DECLINED;
+    if (topup.status === 'PENDING' && (approved || declined)) {
+      topup.transactionId = transactionId;
+      topup.resolvedAt = new Date().toISOString();
+      if (approved) {
+        topup.status = 'APPROVED';
+        const wallet = this.findOrCreate(userId);
+        wallet.available += topup.amount;
+        wallet.movements.unshift(this.movement('DEPOSIT', topup.amount, null));
+      } else {
+        topup.status = 'REJECTED';
+        topup.reason = 'El banco o la pasarela rechazaron el pago.';
+      }
+    }
+    return structuredClone({ topup, wallet: this.findOrCreate(userId) });
   }
 
   private refund(userId: string, auctionId: string, amount: number): void {

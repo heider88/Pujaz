@@ -151,6 +151,34 @@ Errores: 422 `INSUFFICIENT_FUNDS` (`available` < `amount`), 400 `BAD_USER_INPUT`
 - **Idempotente:** si ya estaba `RELEASED`, responde 200 igual y no crea otro movimiento. Si está `CHARGED`, no la toca y responde 200 con su estado actual.
 - Errores: 404 `NOT_FOUND` (no existe o no es de ese usuario).
 
+**Recargas con la pasarela de pagos** (escenario de interoperabilidad). La billetera es la única que habla con la pasarela, a través del puerto `PasarelaPagos`: Rapyd por defecto (`PASARELA=rapyd`) o Wompi (`PASARELA=wompi`). Ver [docs/entrega-p4/interoperabilidad-pagos.md](../entrega-p4/interoperabilidad-pagos.md).
+
+**POST `/users/{userId}/wallet/topups`** — inicia una recarga: la guarda como `PENDING`, abre el pago en la pasarela y devuelve a dónde mandar al usuario. La pasarela lo devuelve a `PAGOS_URL_REGRESO?ref=<referencia>`.
+
+```json
+// Request
+{ "amount": 50000 }
+// 201
+{ "reference": "pz-7-1a2b3c4d5e6f7a8b",
+  "checkoutUrl": "https://sandboxcheckout.rapyd.net/?token=checkout_..." }
+```
+Errores: 400 `BAD_USER_INPUT` (`amount` fuera de 1500..20000000 o con centavos), 404 `NOT_FOUND`, 502 `INTERNAL` (la pasarela no responde), 503 `INTERNAL` (faltan las llaves de la pasarela).
+
+**POST `/users/{userId}/wallet/topups/confirm`** — confirma con la referencia de Pujaz. La billetera consulta el pago en la pasarela (Rapyd: `GET /v1/checkout/{id}` con el id guardado al iniciar; Wompi: `GET /v1/transactions/{id}` con el `transactionId` que trae el usuario al volver) y solo acredita si está aprobado, el pago es de esa recarga, la recarga es de ese usuario, el monto y la moneda coinciden y no se había acreditado.
+
+```json
+// Request
+{ "reference": "pz-7-1a2b3c4d5e6f7a8b", "transactionId": null }
+// 200 (también si el pago se rechazó: el resultado va en topup.status y topup.reason)
+{ "topup": { "reference": "pz-7-1a2b3c4d5e6f7a8b", "userId": "7", "amount": 50000.00, "currency": "COP",
+             "status": "APPROVED", "transactionId": "payment_0d2a221882b67cc51073bb9e137db92e", "reason": null,
+             "createdAt": "2026-12-13T20:00:00Z", "resolvedAt": "2026-12-13T20:01:00Z" },
+  "wallet": { "userId": "7", "available": 550000.00, "reserved": 0.00, "movements": [] } }
+```
+- `topup.status`: `PENDING` (falta el pago o la pasarela no ha terminado; se puede volver a confirmar), `APPROVED` (acreditada, movimiento `DEPOSIT`) o `REJECTED` (declinada, anulada, con error o con el monto alterado; `reason` dice por qué).
+- **Idempotente:** confirmar otra vez no acredita dos veces. Una recarga rechazada solo cambia si llega otra transacción aprobada de la misma referencia (el usuario reintentó el pago).
+- Errores: 400 `BAD_USER_INPUT` (referencia o id inválidos), 404 `NOT_FOUND` (la recarga no existe o no es de este usuario, o la pasarela no conoce el pago), 502 `INTERNAL` (la pasarela no responde; la recarga sigue `PENDING`), 503 `INTERNAL` (faltan las llaves).
+
 El cobro al ganador **no tiene endpoint**: lo hace la billetera al recibir `SubastaCerrada` (`eventos.md`, §4).
 
 ---
@@ -287,6 +315,10 @@ Dueño de: ítems y sus documentos. No sabe nada de subastas. Sin cambios desde 
 ```
 Errores: 400 `BAD_USER_INPUT` (`name` vacío, `basePrice` <= 0).
 
+**GET/HEAD `/lotes/{archivo}`** — foto de una pieza de ejemplo (las rutas `/lotes/x.jpg` del campo `images`).
+- 200: la imagen (`image/jpeg`, `image/png` o `image/webp`). 404 si el nombre no cumple `^[a-z0-9-]+\.(jpg|jpeg|png|webp)$` o no existe.
+- No es GraphQL: el navegador y la app la piden al proxy, que la manda al Gateway (`/lotes/`), y este al catálogo por el balanceador.
+
 ---
 
 ## 5. Pz_postpuja_cl (MongoDB `pz-postpuja-db`)
@@ -373,6 +405,8 @@ Dueño de: las notificaciones de cada usuario. Las crea al recibir `UsuarioRegis
 | `deleteUser` | Pz_usuarios_cl `DELETE /users/{userId}` |
 | `placeBid` | Saga del §3.4: Pz_billetera_cl reservar -> Pz_subastas_cl pujar -> (si falla) Pz_billetera_cl liberar |
 | `deposit` | Pz_billetera_cl `POST /users/{userId}/wallet/deposits` |
+| `startTopup` | Pz_billetera_cl `POST /users/{userId}/wallet/topups` |
+| `confirmTopup` | Pz_billetera_cl `POST /users/{userId}/wallet/topups/confirm` (la billetera consulta a la pasarela) |
 | `createItem` | Pz_catalogo_cl `POST /items` -> Pz_subastas_cl `POST /auctions` (si `endsAt` no viene, el Gateway usa una duración por defecto) |
 | `confirmDelivery(id)` | Pz_postpuja_cl `POST /deliveries/{id}/confirm` con `{ "winnerId": userId }` |
 

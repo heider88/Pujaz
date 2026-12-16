@@ -37,6 +37,36 @@ export interface ReservationResult {
   wallet: Wallet;
 }
 
+// Recargas con la pasarela de pagos (rest.md §2). PENDING: falta el pago o la pasarela no termina;
+// APPROVED: el saldo ya se acreditó, una sola vez; REJECTED: el pago se rechazó o llegó alterado.
+export type TopupStatus = 'PENDING' | 'APPROVED' | 'REJECTED';
+
+export interface Topup {
+  reference: string;
+  userId: string;
+  amount: number;
+  currency: string;
+  status: TopupStatus;
+  transactionId: string | null;
+  // Por qué se rechazó. null si no se rechazó.
+  reason: string | null;
+  createdAt: string;
+  resolvedAt: string | null;
+}
+
+// Respuesta de POST /users/{userId}/wallet/topups: a dónde mandar al usuario para pagar.
+// Las llaves y firmas de la pasarela no salen de la billetera.
+export interface TopupCheckout {
+  reference: string;
+  checkoutUrl: string;
+}
+
+// Respuesta de POST /users/{userId}/wallet/topups/confirm.
+export interface TopupResult {
+  topup: Topup;
+  wallet: Wallet;
+}
+
 export interface WalletClient {
   /** GET /users/{userId}/wallet · Errores: NOT_FOUND */
   getWallet(userId: string): Promise<Wallet>;
@@ -46,4 +76,8 @@ export interface WalletClient {
   reserve(userId: string, auctionId: string, amount: number): Promise<ReservationResult>;
   /** POST /users/{userId}/wallet/reservations/{reservationId}/release · compensación, idempotente · Errores: NOT_FOUND */
   releaseReservation(userId: string, reservationId: string): Promise<Reservation>;
+  /** POST /users/{userId}/wallet/topups · Errores: BAD_USER_INPUT (monto fuera de 1500..20000000 o con centavos), NOT_FOUND */
+  startTopup(userId: string, amount: number): Promise<TopupCheckout>;
+  /** POST /users/{userId}/wallet/topups/confirm · idempotente · Errores: BAD_USER_INPUT (referencia o id inválidos), NOT_FOUND (recarga desconocida o de otro usuario) */
+  confirmTopup(userId: string, reference: string, transactionId?: string | null): Promise<TopupResult>;
 }

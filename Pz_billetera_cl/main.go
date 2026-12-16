@@ -5,8 +5,11 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"strings"
 
 	"Pz_billetera_cl/src/controllers"
+	"Pz_billetera_cl/src/integrations/rapyd"
+	"Pz_billetera_cl/src/integrations/wompi"
 	"Pz_billetera_cl/src/repositories"
 	"Pz_billetera_cl/src/routes"
 	"Pz_billetera_cl/src/services"
@@ -42,15 +45,38 @@ func main() {
 		log.Println("Database migrations applied successfully")
 	}
 
+	// Las bases creadas por los scripts de inicio de Docker no tienen schema_migrations, así que
+	// golang-migrate no aplica ahí las migraciones nuevas. La de recargas es idempotente
+	// (IF NOT EXISTS): se aplica siempre para que una base existente también la tenga.
+	for _, f := range []string{"migrations/000003_topups.up.sql", "migrations/000004_topups_pasarela.up.sql"} {
+		if sqlTopups, err := os.ReadFile(f); err != nil {
+			log.Printf("No se pudo leer la migración %s: %v", f, err)
+		} else if _, err := db.Exec(string(sqlTopups)); err != nil {
+			log.Printf("No se pudo aplicar la migración %s: %v", f, err)
+		}
+	}
+
 	walletRepo := repositories.NewWalletRepository(db)
 	walletSvc := services.NewWalletService(walletRepo)
 	walletCtrl := controllers.NewWalletController(walletSvc)
+	// Recargas con la pasarela de pagos (escenario de interoperabilidad). Sin llaves, las recargas
+	// responden 503 y el resto de la billetera funciona igual.
+	pasarela := elegirPasarela(os.Getenv("PASARELA"))
+	if !pasarela.Habilitada() {
+		log.Printf("Pasarela %s sin llaves: las recargas responden 503", pasarela.Nombre())
+	} else {
+		log.Printf("Pasarela de pagos: %s", pasarela.Nombre())
+	}
+	urlRegreso := os.Getenv("PAGOS_URL_REGRESO")
+	if urlRegreso == "" {
+		urlRegreso = "https://localhost:8080/billetera/recarga"
+	}
+	walletCtrl.Topups = controllers.NewTopupController(services.NewTopupService(walletRepo, pasarela, urlRegreso))
 
 	userRepo := repositories.NewUserRepository(db)
 	userSvc := services.NewUserService(userRepo)
 	userCtrl := controllers.NewUserController(userSvc)
 
-services.InitRabbitMQ(walletSvc)
 	mux := http.NewServeMux()
 	routes.SetupUserRoutes(mux, userCtrl, walletCtrl)
 	routes.SetupHealthRoutes(mux)
@@ -65,4 +91,13 @@ services.InitRabbitMQ(walletSvc)
 	if err := http.ListenAndServe(":"+port, mux); err != nil {
 		log.Fatalf("Server failed: %v", err)
 	}
+}
+
+// elegirPasarela conecta el adaptador de la pasarela al puerto services.PasarelaPagos.
+// PASARELA=rapyd (por defecto) o wompi.
+func elegirPasarela(nombre string) services.PasarelaPagos {
+	if strings.EqualFold(strings.TrimSpace(nombre), "wompi") {
+		return wompi.NewClient(wompi.ConfigFromEnv(), nil)
+	}
+	return rapyd.NewClient(rapyd.ConfigFromEnv(), nil)
 }
